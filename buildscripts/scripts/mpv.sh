@@ -13,16 +13,37 @@ else
 	exit 255
 fi
 
+mkdir -p "$prefix_dir"/lib/pkgconfig
+cat >"$prefix_dir"/lib/pkgconfig/vulkan.pc <<"END"
+Name: Vulkan
+Description:
+Version: 1.3.275
+Libs: -lvulkan
+Cflags:
+END
+
 unset CC CXX # meson wants these unset
 
+if [ "$target_os" == "ios" ]; then
+	# libmpv.a is linked into the app, video goes through the render API (OpenGL ES)
+	platform_args=(
+		--default-library static
+		-D{gl,plain-gl,ios-gl,audiounit}=enabled
+		-D{vulkan,cocoa,gl-cocoa,videotoolbox-gl,coreaudio,avfoundation,swift-build}=disabled
+		-D{macos-cocoa-cb,macos-media-player,macos-touchbar}=disabled
+	)
+else
+	platform_args=(--default-library shared)
+fi
+
 meson setup $build --cross-file "$prefix_dir"/crossfile.txt \
-	--default-library shared \
-	-Diconv=disabled -D{lua,libcurl}=enabled \
+	"${platform_args[@]}" \
+	-Diconv=disabled -D{lua,libcurl,rubberband,vulkan}=enabled \
 	-Dlibmpv=true -Dcplayer=false \
 	-Dmanpage-build=disabled
 
 ninja -C $build -j$cores
-if [ -f $build/libmpv.a ]; then
+if [ "$target_os" != "ios" ] && [ -f $build/libmpv.a ]; then
 	echo >&2 "Meson fucked up, forcing rebuild."
 	$0 clean
 	exec $0 build

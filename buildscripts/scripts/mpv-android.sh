@@ -8,13 +8,11 @@ BUILD="./buildscripts"
 if [ "$1" == "build" ]; then
 	true
 elif [ "$1" == "clean" ]; then
-	rm -rf {app,.}/build app/src/main/{libs,obj}
+	rm -rf {app,lib,.}/build lib/src/androidMain/{libs,obj}
 	exit 0
 else
 	exit 255
 fi
-
-[ -n "$ANDROID_SIGNING_KEY" ] && BUNDLE=1
 
 nativeprefix () {
 	if [ -f $BUILD/prefix/$1/lib/libmpv.so ]; then
@@ -34,9 +32,15 @@ if [[ -z "$prefix32" && -z "$prefix64" && -z "$prefix_x64" && -z "$prefix_x86" ]
 	exit 1
 fi
 
+# versions are read from the mpv build dir of an arch that was actually built
+# (same suffix as $ndk_suffix in buildall.sh)
+built=$(basename "${prefix64:-${prefix32:-${prefix_x64:-$prefix_x86}}}")
+chmod +x $BUILD/scripts/write_versions.sh
+$BUILD/scripts/write_versions.sh "_$built"
+
 ### Native parts
 PREFIX32="$prefix32" PREFIX64="$prefix64" PREFIX_X64="$prefix_x64" PREFIX_X86="$prefix_x86" \
-ndk-build -C app/src/main -j$cores
+ndk-build -C lib/src/androidMain -j$cores
 
 ### Java parts
 # Android's gradle plugin needs both of these to correctly strip libraries.
@@ -47,43 +51,4 @@ printf '%s\n' \
 	"ndkVersion=$v_ndk_n" "ndkRoot=$ANDROID_NDK_ROOT" >ndk.properties
 
 
-if [ -n "$DONT_BUILD_RELEASE" ]; then
-	./gradlew assembleDebug
-else
-	./gradlew assembleDebug assembleRelease
-	if [ -n "$BUNDLE" ]; then
-		# needs to be a separate invocation due to AGP bugs...
-		./gradlew bundleRelease
-	fi
-fi
-
-### Signing
-if [ -n "$ANDROID_SIGNING_KEY" ]; then
-	cd "app/build/outputs/apk"
-	apksigner=${ANDROID_HOME}/build-tools/${v_sdk_build_tools}/apksigner
-	for v in default allstorage; do
-		pushd $v
-		# sign only the universal debug APK
-		"$apksigner" sign --ks "${ANDROID_SIGNING_KEY}" \
-			--in debug/app-$v-universal-debug.apk --out debug/app-$v-universal-debug-signed.apk
-		# but all of the release APKs
-		for apk in release/*-unsigned.apk; do
-			"$apksigner" sign --ks "${ANDROID_SIGNING_KEY}" \
-				--in $apk --out ${apk/-unsigned/-signed}
-		done
-		popd
-	done
-	# and the bundle
-	cd ../bundle
-	if [ -n "$BUNDLE" ]; then
-		if [ -z "$ANDROID_SIGNING_ALIAS" ]; then
-			echo >&2 "Error: ANDROID_SIGNING_ALIAS must be set to use jarsigner"
-			exit 1
-		fi
-		pushd defaultRelease
-		jarsigner -keystore "${ANDROID_SIGNING_KEY}" -signedjar \
-			app-default-release-signed.aab app-default-release.aab \
-			"${ANDROID_SIGNING_ALIAS}"
-		popd
-	fi
-fi
+./gradlew :lib:assembleAndroidMain

@@ -15,8 +15,8 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           java-version: '17'
           distribution: temurin
@@ -24,10 +24,11 @@ jobs:
       - name: Export env vars
         run: buildscripts/include/ci.sh export >>$GITHUB_ENV
 
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: gh-cache/
-          key: "${{ env.CACHE_IDENTIFIER }}"
+          key: "prefix-${{ hashFiles('buildscripts/**.sh') }}"
+          restore-keys: "prefix-"
           enableCrossOsArchive: true
 
       - name: Install packages
@@ -51,9 +52,9 @@ jobs:
           cd buildscripts
           ./download.sh > /dev/null
           ./buildall.sh --arch ${{ matrix.architecture }} mpv
-          ./buildall.sh --arch ${{ matrix.architecture }} -n
+          ./buildall.sh -n
 
       - uses: actions/upload-artifact@v7
         with:
           name: mpv-lib-${{ matrix.architecture }}
-          path: app/build/outputs/aar/app-release.aar
+          path: lib/build/outputs/aar/lib.aar
