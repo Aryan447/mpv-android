@@ -51,4 +51,4 @@ printf '%s\n' \
 	"ndkVersion=$v_ndk_n" "ndkRoot=$ANDROID_NDK_ROOT" >ndk.properties
 
 
-./gradlew :lib:assembleAndroidMain
+./gradlew :mpv-android-lib:assembleAndroidMain

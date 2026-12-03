@@ -5,10 +5,18 @@ on:
     tags:
       - '*'
 
+  # Re-run publishing from an existing build, e.g.
+  #   gh workflow run release.yml --ref library -f run_id=47118973515
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run ID to reuse the android-native artifact from (leave empty to build)'
+        required: false
+        type: string
 
 jobs:
   build:
+    if: github.event_name == 'push' || inputs.run_id == ''
     runs-on: ubuntu-latest
 
     permissions:
@@ -50,15 +58,20 @@ jobs:
           path: |
             lib/src/androidMain/libs/
             lib/src/androidMain/kotlin/is/xyz/mpv/Utils.kt
-            lib/build/outputs/aar/lib.aar
+            lib/build/outputs/aar/mpv-android-lib.aar
             buildscripts/deps/mpv/include/
 
-  publish:
+  # The Android artifact and the root Gradle metadata can be published on Linux.
+  # The root metadata references the iOS modules, which are published separately
+  # by publish-ios on a macOS runner (Kotlin/Native cannot build them on Linux).
+  publish-android:
     needs: build
-    runs-on: macos-latest
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped') && (github.event_name == 'push' || inputs.run_id != '')
+    runs-on: ubuntu-latest
 
     permissions:
       contents: write
+      actions: read
 
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +84,8 @@ jobs:
         with:
           name: android-native
           path: .
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Get tag name
         if: startsWith(github.ref, 'refs/tags/')
@@ -81,7 +96,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           set -e
-          mv lib/build/outputs/aar/lib.aar mpv-android-lib-${{ env.VERSION_TAG }}.aar
+          mv lib/build/outputs/aar/mpv-android-lib.aar mpv-android-lib-${{ env.VERSION_TAG }}.aar
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -94,7 +109,7 @@ jobs:
             mpv-android-lib-${{ env.VERSION_TAG }}.aar
           draft: true
           prerelease: false
-      - name: Publish Release
+      - name: Publish Android artifact
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
@@ -103,7 +118,52 @@ jobs:
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: |
           echo "$SIGNING_KEY" | base64 -d > /tmp/keyring.gpg
-          ./gradlew publishAllPublicationsToMavenCentralRepository \
+          ./gradlew \
+            :mpv-android-lib:publishAndroidPublicationToMavenCentralRepository \
+            :mpv-android-lib:publishKotlinMultiplatformPublicationToMavenCentralRepository \
+            -Psigning.secretKeyRingFile=/tmp/keyring.gpg \
+            -Psigning.password="$SIGNING_PASSWORD" \
+            -Psigning.keyId="$SIGNING_KEY_ID" \
+            -PmavenCentralUsername="$MAVEN_CENTRAL_USERNAME" \
+            -PmavenCentralPassword="$MAVEN_CENTRAL_PASSWORD"
+          rm -f /tmp/keyring.gpg
+
+  publish-ios:
+    needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped') && (github.event_name == 'push' || inputs.run_id != '')
+    runs-on: macos-latest
+
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-native
+          path: .
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish iOS Klibs
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          echo "$SIGNING_KEY" | base64 -d > /tmp/keyring.gpg
+          ./gradlew \
+            :mpv-android-lib:publishIosArm64PublicationToMavenCentralRepository \
+            :mpv-android-lib:publishIosSimulatorArm64PublicationToMavenCentralRepository \
+            :mpv-android-lib:publishIosX64PublicationToMavenCentralRepository \
             -Psigning.secretKeyRingFile=/tmp/keyring.gpg \
             -Psigning.password="$SIGNING_PASSWORD" \
             -Psigning.keyId="$SIGNING_KEY_ID" \

@@ -57,4 +57,4 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: mpv-lib-${{ matrix.architecture }}
-          path: lib/build/outputs/aar/lib.aar
+          path: lib/build/outputs/aar/mpv-android-lib.aar
