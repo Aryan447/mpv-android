@@ -15,17 +15,17 @@ if [ ! -d mbedtls ]; then
 fi
 
 # dav1d
-[ ! -d dav1d ] && git clone https://github.com/videolan/dav1d
+[ ! -d dav1d ] && git clone --depth 1 https://github.com/videolan/dav1d
 
 # ffmpeg
 if [ ! -d ffmpeg ]; then
-	args=()
-	[ $IN_CI -eq 1 ] && args+=(--depth=1 -b "$v_ci_ffmpeg")
+	args=(--depth=1)
+	[ $IN_CI -eq 1 ] && args+=(-b "$v_ci_ffmpeg")
 	git clone https://github.com/FFmpeg/FFmpeg ffmpeg "${args[@]}"
 fi
 
 # freetype2
-[ ! -d freetype2 ] && git clone --recurse-submodules https://gitlab.freedesktop.org/freetype/freetype.git freetype2 -b VER-${v_freetype//./-}
+[ ! -d freetype2 ] && git clone --depth 1 --recurse-submodules https://gitlab.freedesktop.org/freetype/freetype.git freetype2 -b VER-${v_freetype//./-}
 
 # fribidi
 if [ ! -d fribidi ]; then
@@ -63,7 +63,7 @@ if [ ! -d fontconfig ]; then
 fi
 
 # libass
-[ ! -d libass ] && git clone https://github.com/libass/libass
+[ ! -d libass ] && git clone --depth 1 https://github.com/libass/libass
 
 # lua
 if [ ! -d lua ]; then
@@ -72,8 +72,21 @@ if [ ! -d lua ]; then
 		tar -xz -C lua --strip-components=1
 fi
 
+mkdir -p shaderc
+cat >shaderc/README <<'HEREDOC'
+shaderc sources are provided by the NDK
+see <ndk>/sources/third_party/shaderc
+HEREDOC
+
 # libplacebo
-[ ! -d libplacebo ] && git clone --recursive https://github.com/haasn/libplacebo
+[ ! -d libplacebo ] && git clone --depth 1 --recursive https://github.com/haasn/libplacebo
+
+# nghttp2 (HTTP/2 support for curl)
+if [ ! -d nghttp2 ]; then
+	mkdir nghttp2
+	$WGET https://github.com/nghttp2/nghttp2/releases/download/v$v_nghttp2/nghttp2-$v_nghttp2.tar.xz -O - | \
+		tar -xJ -C nghttp2 --strip-components=1
+fi
 
 # curl
 if [ ! -d curl ]; then
@@ -82,7 +95,16 @@ if [ ! -d curl ]; then
 		tar -xz -C curl --strip-components=1
 fi
 
+# rubberband
+if [ ! -d rubberband ]; then
+	mkdir rubberband
+	$WGET https://github.com/breakfastquay/rubberband/archive/refs/tags/v${v_rubberband}.tar.gz -O - | \
+		tar -xz -C rubberband --strip-components=1
+fi
+
 # mpv
-[ ! -d mpv ] && git clone https://github.com/mpv-player/mpv
+if [ ! -d mpv ]; then
+	git clone --depth 1 https://github.com/mpv-player/mpv
+fi
 
 cd ..

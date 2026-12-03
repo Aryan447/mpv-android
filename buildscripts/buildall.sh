@@ -41,7 +41,13 @@ loadarch () {
 	unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
 	unset PKG_CONFIG_PATH
 
-	local apilvl=23
+	if [[ "$1" == ios-* ]]; then
+		loadarch_ios $1
+		return
+	fi
+	export target_os=android
+
+	local apilvl=24
 	# ndk_triple: the target triple
 	local cc_triple # how the compilers are actually prefixed
 	if [[ "$1" == "armv7l" ]]; then
@@ -71,7 +77,42 @@ loadarch () {
 	export LDFLAGS="-Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384"
 	export AR=llvm-ar
 	export RANLIB=llvm-ranlib
+}
 
+loadarch_ios () {
+	if [[ "$OSTYPE" != "darwin"* ]] || ! command -v xcrun >/dev/null; then
+		echo "Building for iOS requires macOS with Xcode (not supported in Docker)" >&2
+		exit 1
+	fi
+
+	local sdk minversion
+	if [ "$1" == "ios-arm64" ]; then
+		ios_cpu=arm64 sdk=iphoneos ios_subsystem=ios
+		minversion=-mios-version-min=$v_ios
+	elif [ "$1" == "ios-sim-arm64" ]; then
+		ios_cpu=arm64 sdk=iphonesimulator ios_subsystem=ios-simulator
+		minversion=-mios-simulator-version-min=$v_ios
+	elif [ "$1" == "ios-sim-x86_64" ]; then
+		ios_cpu=x86_64 sdk=iphonesimulator ios_subsystem=ios-simulator
+		minversion=-mios-simulator-version-min=$v_ios
+	else
+		echo "Invalid architecture" >&2
+		exit 1
+	fi
+	export target_os=ios
+	export ndk_suffix=-$1
+	export ndk_triple=${ios_cpu/arm64/aarch64}-apple-darwin
+	export prefix_dir="$PWD/prefix/$1"
+
+	export ios_cflags="-arch $ios_cpu -isysroot $(xcrun --sdk $sdk --show-sdk-path) $minversion"
+	export ios_cc=$(xcrun --sdk $sdk -f clang)
+	export CC="$ios_cc $ios_cflags"
+	export CXX="$(xcrun --sdk $sdk -f clang++) $ios_cflags"
+	export AR=$(xcrun --sdk $sdk -f ar)
+	export RANLIB=$(xcrun --sdk $sdk -f ranlib)
+}
+
+loadpkgconfig () {
 	# set up correct paths for pkg-config
 	if ! command -v pkg-config >/dev/null; then
 		echo "pkg-config is missing!" >&2
@@ -79,6 +120,12 @@ loadarch () {
 	fi
 	export PKG_CONFIG_SYSROOT_DIR="$prefix_dir"
 	export PKG_CONFIG_LIBDIR="$PKG_CONFIG_SYSROOT_DIR/lib/pkgconfig"
+}
+
+meson_list () {
+	local out=
+	for word in $1; do out+="'$word', "; done
+	echo "[${out%, }]"
 }
 
 setup_prefix () {
@@ -92,6 +139,31 @@ setup_prefix () {
 	local cpu_family=${ndk_triple%%-*}
 	[[ "$cpu_family" == "i686" ]] && cpu_family=x86
 
+	local binaries host
+	if [ "$target_os" == "ios" ]; then
+		binaries="c = $(meson_list "$CC")
+cpp = $(meson_list "$CXX")
+objc = $(meson_list "$CC")
+objcpp = $(meson_list "$CXX")
+ar = '$AR'
+nm = '$(xcrun -f nm)'
+strip = '$(xcrun -f strip)'"
+		host="system = 'darwin'
+subsystem = '$ios_subsystem'
+kernel = 'xnu'
+cpu_family = '$cpu_family'
+cpu = '$ios_cpu'"
+	else
+		binaries="c = '$CC'
+cpp = '$CXX'
+ar = 'llvm-ar'
+nm = 'llvm-nm'
+strip = 'llvm-strip'"
+		host="system = 'android'
+cpu_family = '$cpu_family'
+cpu = '${CC%%-*}'"
+	fi
+
 	# meson wants to be spoonfed this file, so create it ahead of time
 	# also define: release build, static libs and no source downloads at runtime(!!!)
 	cat >"$prefix_dir/crossfile.tmp" <<CROSSFILE
@@ -101,17 +173,11 @@ default_library = 'static'
 wrap_mode = 'nodownload'
 prefix = '/usr/local'
 [binaries]
-c = '$CC'
-cpp = '$CXX'
-ar = 'llvm-ar'
-nm = 'llvm-nm'
-strip = 'llvm-strip'
+$binaries
 pkgconfig = 'pkg-config'
 pkg-config = 'pkg-config'
 [host_machine]
-system = 'android'
-cpu_family = '$cpu_family'
-cpu = '${CC%%-*}'
+$host
 endian = 'little'
 CROSSFILE
 	# also avoid rewriting it needlessly
@@ -158,7 +224,8 @@ usage () {
 		"-n             Do not build dependencies" \
 		"--only-deps    Build only dependencies of the specified target" \
 		"--clean        Clean build dirs before compiling" \
-		"--arch <arch>  Build for specified architecture (default: $arch; supported: armv7l, arm64, x86, x86_64)"
+		"--arch <arch>  Build for specified architecture (default: $arch; supported: armv7l, arm64, x86, x86_64" \
+		"               and for iOS (target mpv): ios-arm64, ios-sim-arm64, ios-sim-x86_64)"
 	exit 0
 }
 
@@ -191,8 +258,10 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-loadndk
+# iOS uses the Xcode toolchain, no NDK there
+[[ "$arch" == ios-* ]] || loadndk
 loadarch $arch
+loadpkgconfig
 setup_prefix
 if [ $onlydeps -eq 1 ]; then
 	deps=$(getdeps $target)
@@ -203,9 +272,9 @@ else
 	build $target
 fi
 
-# be helpful and list the output APKs (if they exist)
+# be helpful and list the output AARs (if they exist)
 if wasbuilt "mpv-android"; then
-	ls -lh ../app/build/outputs/apk/{default,allstorage}/*/*.apk || :
+	ls -lh ../lib/build/outputs/aar/*.aar || :
 fi
 
 exit 0

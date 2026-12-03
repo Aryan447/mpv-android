@@ -38,6 +38,8 @@ To do this run one (or more) of these commands **before** ./buildall.sh:
 ./buildall.sh --arch x86_64 mpv
 ```
 
+On iOS, `system()` is unavailable, so Lua is built with it stubbed out to always fail: Lua and mpv's scripts work normally, but `os.execute()` never runs anything and just returns failure. Running external programs isn't possible on iOS either way, so scripts that rely on them (e.g. `ytdl_hook` with youtube-dl) won't work there.
+
 # Developing
 
 ## Getting logs
@@ -62,7 +64,7 @@ Afterwards, build mpv-android and install the apk:
 
 ```sh
 ./buildall.sh -n
-adb install -r ../app/build/outputs/apk/default/debug/app-default-universal-debug.apk
+adb install -r ../lib/build/outputs/apk/default/debug/app-default-universal-debug.apk
 ```
 
 ## Using Android Studio
@@ -73,7 +75,7 @@ You should point Android Studio to existing SDK installation at `mpv-android/bui
 Then click "Open an existing Android Studio project" and select `mpv-android`.
 
 Note that if you build from Android Studio only the Java/Kotlin part will be built.
-If you make any changes to libraries (ffmpeg, mpv, ...) or mpv-android native code (`app/src/main/jni/*`), first rebuild native code with:
+If you make any changes to libraries (ffmpeg, mpv, ...) or mpv-android native code (`lib/src/main/jni/*`), first rebuild native code with:
 
 ```sh
 ./buildall.sh -n

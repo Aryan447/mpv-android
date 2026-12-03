@@ -1,4 +1,4 @@
-name: release
+name: CI
 
 on:
   push:
@@ -15,8 +15,8 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: temurin
@@ -24,10 +24,10 @@ jobs:
       - name: Export env vars
         run: buildscripts/include/ci.sh export >>$GITHUB_ENV
 
-      - name: Install packages
+      - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf
+          sudo apt-get install autoconf pkgconf libtool ninja-build python3-pip gperf nasm
           sudo pip3 install --break-system-packages meson
 
       - name: Build the release artifacts
@@ -42,6 +42,36 @@ jobs:
           ./buildall.sh
         env:
           GRADLE_OPTS: -Xmx4G
+
+      # the Apple targets can only be built on macOS, so publishing happens there
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-native
+          path: |
+            lib/src/androidMain/libs/
+            lib/src/androidMain/kotlin/is/xyz/mpv/Utils.kt
+            lib/build/outputs/aar/lib.aar
+            buildscripts/deps/mpv/include/
+
+  publish:
+    needs: build
+    runs-on: macos-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-native
+          path: .
+
       - name: Get tag name
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -51,7 +81,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           set -e
-          mv app/build/outputs/aar/app-release.aar mpv-android-lib-${{ env.VERSION_TAG }}.aar
+          mv lib/build/outputs/aar/lib.aar mpv-android-lib-${{ env.VERSION_TAG }}.aar
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -64,4 +94,19 @@ jobs:
             mpv-android-lib-${{ env.VERSION_TAG }}.aar
           draft: true
           prerelease: false
-
+      - name: Publish Release
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          echo "$SIGNING_KEY" | base64 -d > /tmp/keyring.gpg
+          ./gradlew publishAllPublicationsToMavenCentralRepository \
+            -Psigning.secretKeyRingFile=/tmp/keyring.gpg \
+            -Psigning.password="$SIGNING_PASSWORD" \
+            -Psigning.keyId="$SIGNING_KEY_ID" \
+            -PmavenCentralUsername="$MAVEN_CENTRAL_USERNAME" \
+            -PmavenCentralPassword="$MAVEN_CENTRAL_PASSWORD"
+          rm -f /tmp/keyring.gpg
