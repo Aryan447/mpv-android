@@ -56,7 +56,7 @@ jobs:
         with:
           name: android-native
           path: |
-            lib/src/androidMain/libs/
+            lib/src/androidMain/jniLibs/
             lib/src/androidMain/kotlin/is/xyz/mpv/Utils.kt
             lib/build/outputs/aar/mpv-android-lib.aar
             buildscripts/deps/mpv/include/

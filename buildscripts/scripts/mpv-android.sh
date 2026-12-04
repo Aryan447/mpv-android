@@ -8,7 +8,7 @@ BUILD="./buildscripts"
 if [ "$1" == "build" ]; then
 	true
 elif [ "$1" == "clean" ]; then
-	rm -rf {app,lib,.}/build lib/src/androidMain/{libs,obj}
+	rm -rf {app,lib,.}/build lib/src/androidMain/{libs,jniLibs,obj}
 	exit 0
 else
 	exit 255
@@ -40,7 +40,7 @@ $BUILD/scripts/write_versions.sh "_$built"
 
 ### Native parts
 PREFIX32="$prefix32" PREFIX64="$prefix64" PREFIX_X64="$prefix_x64" PREFIX_X86="$prefix_x86" \
-ndk-build -C lib/src/androidMain -j$cores
+ndk-build -C lib/src/androidMain -j$cores NDK_LIBS_OUT="$(realpath lib/src/androidMain)/jniLibs"
 
 ### Java parts
 # Android's gradle plugin needs both of these to correctly strip libraries.
