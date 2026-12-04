@@ -90,7 +90,7 @@ kotlin {
 }
 
 mavenPublishing {
-    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL, automaticRelease = true)
     // only Maven Central needs signatures (CI passes the key), local publishing works without one
     if (providers.gradleProperty("signing.keyId").isPresent) signAllPublications()
     coordinates(
