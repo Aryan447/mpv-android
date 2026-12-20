@@ -43,7 +43,10 @@ jobs:
           set -x
           unset ANDROID_SDK_ROOT
           cd buildscripts
-          ./download.sh > /dev/null
+          ./include/download-sdk.sh > /dev/null
+          # IN_CI=1 checks out the pinned FFmpeg (v_ci_ffmpeg in depinfo.sh)
+          # instead of FFmpeg master, so releases match what build.yml tests.
+          IN_CI=1 ./include/download-deps.sh > /dev/null
           ./buildall.sh --arch x86 mpv
           ./buildall.sh --arch x86_64 mpv
           ./buildall.sh --arch arm64 mpv
