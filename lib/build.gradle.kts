@@ -7,7 +7,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-version = "0.1.1"
+version = "0.1.2"
 group = "io.github.aryan447"
 
 // libmpv's public headers, from the mpv checkout of buildscripts
